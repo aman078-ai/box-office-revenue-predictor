@@ -138,17 +138,37 @@ CLEANED_DATA_PATH = os.path.join(DATA_DIR, "cleaned_movies.csv")
 # Helper to load trained ML model assets
 @st.cache_resource
 def load_ml_assets():
+    # If the file does not exist, train the model dynamically
     if not os.path.exists(MODEL_ASSETS_PATH):
-        return None
+        try:
+            from src.train import train_and_evaluate
+            train_and_evaluate()
+        except Exception as e:
+            st.error(f"Pre-trained model assets not found. Failed to automatically train: {e}")
+            return None
+            
     try:
         return joblib.load(MODEL_ASSETS_PATH)
     except Exception as e:
-        st.error(f"Error loading model: {e}")
-        return None
+        st.warning(f"Version mismatch or issue loading model assets ({e}). Re-training model dynamically in current environment...")
+        try:
+            from src.train import train_and_evaluate
+            train_and_evaluate()
+            return joblib.load(MODEL_ASSETS_PATH)
+        except Exception as re_e:
+            st.error(f"Dynamic re-training failed: {re_e}")
+            return None
 
 # Helper to load cleaned dataset for visualization
 @st.cache_data
 def load_historical_data():
+    if not os.path.exists(CLEANED_DATA_PATH):
+        try:
+            from src.train import train_and_evaluate
+            train_and_evaluate()
+        except Exception:
+            pass
+            
     if not os.path.exists(CLEANED_DATA_PATH):
         return None
     try:
