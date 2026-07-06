@@ -484,6 +484,95 @@ with tab_pred:
                 )
                 
                 st.plotly_chart(fig_scatter, use_container_width=True)
+                
+                # --- RELEASE WINDOW OPTIMIZATION ---
+                st.write("---")
+                st.write("### 📅 Release Window Sensitivity Analysis")
+                st.write("Below is a simulation of the predicted revenue if you release this same movie in different months of the year, keeping all other configurations identical.")
+                
+                sim_months = list(range(1, 13))
+                sim_revenues = []
+                
+                # Run simulation
+                for m in sim_months:
+                    sim_dict = input_dict.copy()
+                    sim_dict['release_month'] = m
+                    sim_dict['is_holiday_season'] = 1 if m in [5, 6, 7, 11, 12] else 0
+                    
+                    sim_df = pd.DataFrame([sim_dict])[features_list]
+                    sim_pred = float(model.predict(sim_df)[0])
+                    if sim_pred < 0:
+                        sim_pred = 0.0
+                    sim_revenues.append(sim_pred)
+                    
+                # Create a dataframe for plotting
+                month_names_map = {
+                    1: 'Jan', 2: 'Feb', 3: 'Mar', 4: 'Apr', 5: 'May', 6: 'Jun',
+                    7: 'Jul', 8: 'Aug', 9: 'Sep', 10: 'Oct', 11: 'Nov', 12: 'Dec'
+                }
+                df_sim = pd.DataFrame({
+                    'Month Number': sim_months,
+                    'Month': [month_names_map[month_num] for month_num in sim_months],
+                    'Predicted Revenue (USD)': sim_revenues
+                })
+                
+                # Find the best month
+                best_idx = df_sim['Predicted Revenue (USD)'].idxmax()
+                best_month = df_sim.loc[best_idx, 'Month']
+                best_revenue = df_sim.loc[best_idx, 'Predicted Revenue (USD)']
+                current_month_name = month_names_map[release_month]
+                current_revenue = df_sim.loc[release_month - 1, 'Predicted Revenue (USD)']
+                
+                # Plot the line chart
+                fig_sim = px.line(
+                    df_sim,
+                    x='Month',
+                    y='Predicted Revenue (USD)',
+                    markers=True,
+                    title="Simulated Predicted Revenue by Release Month",
+                    labels={'Predicted Revenue (USD)': 'Predicted Revenue (USD)'}
+                )
+                
+                # Highlight current month and best month
+                fig_sim.add_scatter(
+                    x=[current_month_name],
+                    y=[current_revenue],
+                    mode='markers+text',
+                    name='Current Choice',
+                    text=['Current Choice'],
+                    textposition='top left',
+                    marker=dict(color='#ff4b4b', size=12, symbol='circle')
+                )
+                fig_sim.add_scatter(
+                    x=[best_month],
+                    y=[best_revenue],
+                    mode='markers+text',
+                    name='Optimal Choice',
+                    text=['Optimal Choice'],
+                    textposition='bottom right',
+                    marker=dict(color='#00ffc8', size=14, symbol='star')
+                )
+                
+                fig_sim.update_layout(
+                    template='plotly_dark',
+                    plot_bgcolor='rgba(0,0,0,0)',
+                    paper_bgcolor='rgba(0,0,0,0)',
+                    xaxis=dict(showgrid=True, gridcolor='rgba(255,255,255,0.05)'),
+                    yaxis=dict(showgrid=True, gridcolor='rgba(255,255,255,0.05)'),
+                    height=450
+                )
+                
+                st.plotly_chart(fig_sim, use_container_width=True)
+                
+                # Actionable advice message
+                if best_month != current_month_name:
+                    diff = best_revenue - current_revenue
+                    if diff > 100000:
+                        st.success(f"💡 **Optimization Insight:** Releasing in **{best_month}** instead of **{current_month_name}** is projected to increase worldwide box office revenue by **${diff:,.0f}** (+{(diff/current_revenue)*100:.1f}%).")
+                    else:
+                        st.info(f"💡 **Insight:** Releasing in **{best_month}** is projected to be slightly more optimal than **{current_month_name}**.")
+                else:
+                    st.success(f"🎉 **Optimization Insight:** Excellent choice! **{current_month_name}** is simulated as the optimal release month for this movie configuration.")
         else:
             st.info("👈 Set your movie details in the sidebar and click the **Predict Box Office Revenue** button to see the forecast!")
             
