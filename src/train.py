@@ -88,6 +88,10 @@ def preprocess_data(df):
     df_clean['release_month'] = df_clean['release_date'].dt.month
     df_clean['release_day_of_week'] = df_clean['release_date'].dt.dayofweek
     
+    # New engineered features
+    df_clean['is_holiday_season'] = df_clean['release_month'].apply(lambda x: 1 if x in [5, 6, 7, 11, 12] else 0)
+    df_clean['is_weekend_release'] = df_clean['release_day_of_week'].apply(lambda x: 1 if x in [4, 5, 6] else 0)
+    
     # Basic features
     df_clean['has_homepage'] = df_clean['homepage'].apply(lambda x: 1 if pd.notna(x) and str(x).strip() != '' else 0)
     df_clean['is_english'] = df_clean['original_language'].apply(lambda x: 1 if x == 'en' else 0)
@@ -96,6 +100,10 @@ def preprocess_data(df):
     num_cols = ['runtime', 'popularity', 'vote_average', 'vote_count']
     for col in num_cols:
         df_clean[col] = df_clean[col].fillna(df_clean[col].median())
+        
+    df_clean['budget_runtime_ratio'] = df_clean.apply(
+        lambda row: row['budget'] / row['runtime'] if row['runtime'] > 0 else 0.0, axis=1
+    )
         
     return df_clean
 
@@ -114,6 +122,7 @@ def train_and_evaluate():
     
     pre_release_features = [
         'budget', 'runtime', 'release_year', 'release_month', 'release_day_of_week',
+        'is_holiday_season', 'is_weekend_release', 'budget_runtime_ratio',
         'num_genres', 'num_production_companies', 'num_production_countries', 
         'num_spoken_languages', 'has_homepage', 'is_english'
     ] + genre_features
