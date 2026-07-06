@@ -5,6 +5,7 @@ import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
 import joblib
+import json
 from datetime import datetime
 
 # Set page configuration
@@ -181,9 +182,27 @@ def load_historical_data():
         st.error(f"Error loading historical data: {e}")
         return None
 
+METRICS_REPORT_PATH = os.path.join(MODELS_DIR, "metrics_report.json")
+
+# Helper to load metrics report
+@st.cache_data
+def load_metrics_report():
+    if os.path.exists(METRICS_REPORT_PATH):
+        try:
+            with open(METRICS_REPORT_PATH, 'r') as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return None
+
 # Load assets
 assets = load_ml_assets()
 df_historical = load_historical_data()
+metrics_report = load_metrics_report()
+
+# Initialize session state for prediction history
+if 'pred_history' not in st.session_state:
+    st.session_state['pred_history'] = []
 
 # Header Section
 st.markdown("""
@@ -336,12 +355,19 @@ with tab_pred:
     with col_right:
         if predict_btn:
             # Build input dictionary
+            is_holiday = 1 if release_month in [5, 6, 7, 11, 12] else 0
+            is_weekend = 1 if release_day_of_week in [4, 5, 6] else 0
+            budget_ratio = budget / runtime if runtime > 0 else 0.0
+
             input_dict = {
                 'budget': budget,
                 'runtime': runtime,
                 'release_year': release_year,
                 'release_month': release_month,
                 'release_day_of_week': release_day_of_week,
+                'is_holiday_season': is_holiday,
+                'is_weekend_release': is_weekend,
+                'budget_runtime_ratio': budget_ratio,
                 'num_genres': len(selected_genres),
                 'num_production_companies': num_companies,
                 'num_production_countries': num_countries,
@@ -398,6 +424,22 @@ with tab_pred:
             </div>
             """, unsafe_allow_html=True)
             
+            # Add to history
+            history_item = {
+                'Timestamp': datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                'Movie Title': movie_title,
+                'Prediction Mode': prediction_mode,
+                'Budget (USD)': budget,
+                'Runtime (mins)': runtime,
+                'Genres': ", ".join(selected_genres) if selected_genres else "None",
+                'Predicted Revenue (USD)': pred_rev,
+                'ROI (%)': roi,
+                'ROI Class': roi_class
+            }
+            # Append only if it is not a duplicate of the last entry
+            if not st.session_state['pred_history'] or st.session_state['pred_history'][-1]['Movie Title'] != movie_title or st.session_state['pred_history'][-1]['Budget (USD)'] != budget or abs(st.session_state['pred_history'][-1]['Predicted Revenue (USD)'] - pred_rev) > 1e-2:
+                st.session_state['pred_history'].append(history_item)
+
             # Highlight with a plotly scatter plot
             if df_historical is not None:
                 st.write("### Predicted Movie vs Historical Data")
@@ -444,6 +486,43 @@ with tab_pred:
                 st.plotly_chart(fig_scatter, use_container_width=True)
         else:
             st.info("👈 Set your movie details in the sidebar and click the **Predict Box Office Revenue** button to see the forecast!")
+            
+    # Add Prediction History Section below the columns layout
+    st.markdown("---")
+    st.write("### 📚 Prediction History & Comparison")
+    if st.session_state['pred_history']:
+        df_hist = pd.DataFrame(st.session_state['pred_history'])
+        # Sort history so newest is first
+        df_hist = df_hist.iloc[::-1].reset_index(drop=True)
+        
+        st.dataframe(
+            df_hist.style.format({
+                'Budget (USD)': '${:,.0f}',
+                'Predicted Revenue (USD)': '${:,.0f}',
+                'ROI (%)': '{:.2f}%'
+            }),
+            use_container_width=True
+        )
+        
+        col_act1, col_act2, _ = st.columns([1.5, 1.5, 5])
+        with col_act1:
+            csv_data = df_hist.to_csv(index=False).encode('utf-8')
+            st.download_button(
+                "📥 Export Comparison CSV",
+                data=csv_data,
+                file_name="movie_predictions_history.csv",
+                mime="text/csv",
+                use_container_width=True
+            )
+        with col_act2:
+            if st.button("🗑️ Clear Prediction History", use_container_width=True):
+                st.session_state['pred_history'] = []
+                if hasattr(st, 'rerun'):
+                    st.rerun()
+                else:
+                    st.experimental_rerun()
+    else:
+        st.info("No predictions in history yet. Adjust parameters in the sidebar and click predict to log items.")
 
 
 # --- TAB 2: HISTORICAL EDA ---
@@ -561,11 +640,13 @@ with tab_eda:
 with tab_model:
     st.subheader("⚙️ Model Architecture & Technical Performance")
     
+    display_metrics = metrics_report if metrics_report is not None else assets.get('metrics', {})
+    
     col_perf1, col_perf2 = st.columns(2)
     
     with col_perf1:
         st.write("### 🏗️ Pre-Release Model Details")
-        st.write(f"**Model Algorithm:** {assets['metrics']['pre_release']['model_name']} Regressor")
+        st.write(f"**Model Algorithm:** {display_metrics['pre_release']['model_name']} Regressor")
         st.write("This model is trained exclusively on features available **during production phase**, prior to any public release or screenings.")
         
         # Display metrics inside cards
@@ -574,21 +655,21 @@ with tab_model:
             st.markdown(f"""
             <div style="background:rgba(31,40,51,0.4); padding:1rem; border-radius:10px; border-left:4px solid #66fcf1; text-align:center;">
                 <div style="font-size:0.8rem; color:#aaa;">R² SCORE</div>
-                <div style="font-size:1.4rem; font-weight:700; color:#fff;">{assets['metrics']['pre_release']['r2']:.4f}</div>
+                <div style="font-size:1.4rem; font-weight:700; color:#fff;">{display_metrics['pre_release']['r2']:.4f}</div>
             </div>
             """, unsafe_allow_html=True)
         with c2:
             st.markdown(f"""
             <div style="background:rgba(31,40,51,0.4); padding:1rem; border-radius:10px; border-left:4px solid #66fcf1; text-align:center;">
                 <div style="font-size:0.8rem; color:#aaa;">MAE (USD)</div>
-                <div style="font-size:1.15rem; font-weight:700; color:#fff;">${assets['metrics']['pre_release']['mae']/1e6:.1f}M</div>
+                <div style="font-size:1.15rem; font-weight:700; color:#fff;">${display_metrics['pre_release']['mae']/1e6:.1f}M</div>
             </div>
             """, unsafe_allow_html=True)
         with c3:
             st.markdown(f"""
             <div style="background:rgba(31,40,51,0.4); padding:1rem; border-radius:10px; border-left:4px solid #66fcf1; text-align:center;">
                 <div style="font-size:0.8rem; color:#aaa;">RMSE (USD)</div>
-                <div style="font-size:1.15rem; font-weight:700; color:#fff;">${assets['metrics']['pre_release']['rmse']/1e6:.1f}M</div>
+                <div style="font-size:1.15rem; font-weight:700; color:#fff;">${display_metrics['pre_release']['rmse']/1e6:.1f}M</div>
             </div>
             """, unsafe_allow_html=True)
             
@@ -614,7 +695,7 @@ with tab_model:
 
     with col_perf2:
         st.write("### 🚀 Post-Release Model Details")
-        st.write(f"**Model Algorithm:** {assets['metrics']['post_release']['model_name']} Regressor")
+        st.write(f"**Model Algorithm:** {display_metrics['post_release']['model_name']} Regressor")
         st.write("This model integrates **post-release user engagement** metrics (popularity, audience rating, vote counts) to refine forecasts.")
         
         c1, c2, c3 = st.columns(3)
@@ -622,21 +703,21 @@ with tab_model:
             st.markdown(f"""
             <div style="background:rgba(31,40,51,0.4); padding:1rem; border-radius:10px; border-left:4px solid #bd93f9; text-align:center;">
                 <div style="font-size:0.8rem; color:#aaa;">R² SCORE</div>
-                <div style="font-size:1.4rem; font-weight:700; color:#fff;">{assets['metrics']['post_release']['r2']:.4f}</div>
+                <div style="font-size:1.4rem; font-weight:700; color:#fff;">{display_metrics['post_release']['r2']:.4f}</div>
             </div>
             """, unsafe_allow_html=True)
         with c2:
             st.markdown(f"""
             <div style="background:rgba(31,40,51,0.4); padding:1rem; border-radius:10px; border-left:4px solid #bd93f9; text-align:center;">
                 <div style="font-size:0.8rem; color:#aaa;">MAE (USD)</div>
-                <div style="font-size:1.15rem; font-weight:700; color:#fff;">${assets['metrics']['post_release']['mae']/1e6:.1f}M</div>
+                <div style="font-size:1.15rem; font-weight:700; color:#fff;">${display_metrics['post_release']['mae']/1e6:.1f}M</div>
             </div>
             """, unsafe_allow_html=True)
         with c3:
             st.markdown(f"""
             <div style="background:rgba(31,40,51,0.4); padding:1rem; border-radius:10px; border-left:4px solid #bd93f9; text-align:center;">
                 <div style="font-size:0.8rem; color:#aaa;">RMSE (USD)</div>
-                <div style="font-size:1.15rem; font-weight:700; color:#fff;">${assets['metrics']['post_release']['rmse']/1e6:.1f}M</div>
+                <div style="font-size:1.15rem; font-weight:700; color:#fff;">${display_metrics['post_release']['rmse']/1e6:.1f}M</div>
             </div>
             """, unsafe_allow_html=True)
             
