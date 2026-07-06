@@ -6,7 +6,8 @@ import ast
 import json
 import joblib
 from sklearn.model_selection import train_test_split
-from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
+from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor, HistGradientBoostingRegressor
+from sklearn.inspection import permutation_importance
 from sklearn.metrics import r2_score, mean_absolute_error, mean_squared_error
 
 # Define directories
@@ -145,59 +146,100 @@ def train_and_evaluate():
     # Define models
     rf_pre = RandomForestRegressor(n_estimators=150, max_depth=12, random_state=42, n_jobs=-1)
     gb_pre = GradientBoostingRegressor(n_estimators=100, learning_rate=0.08, max_depth=6, random_state=42)
+    hgb_pre = HistGradientBoostingRegressor(max_iter=150, max_depth=6, random_state=42)
     
     rf_post = RandomForestRegressor(n_estimators=150, max_depth=15, random_state=42, n_jobs=-1)
     gb_post = GradientBoostingRegressor(n_estimators=120, learning_rate=0.08, max_depth=6, random_state=42)
+    hgb_post = HistGradientBoostingRegressor(max_iter=150, max_depth=8, random_state=42)
     
     print("\n--- Training Pre-Release Model ---")
     rf_pre.fit(X_train_pre, y_train)
     gb_pre.fit(X_train_pre, y_train)
+    hgb_pre.fit(X_train_pre, y_train)
     
     rf_pre_preds = rf_pre.predict(X_test_pre)
     gb_pre_preds = gb_pre.predict(X_test_pre)
+    hgb_pre_preds = hgb_pre.predict(X_test_pre)
     
-    print(f"Random Forest - R2: {r2_score(y_test, rf_pre_preds):.4f} | MAE: ${mean_absolute_error(y_test, rf_pre_preds):,.2f}")
-    print(f"Gradient Boosting - R2: {r2_score(y_test, gb_pre_preds):.4f} | MAE: ${mean_absolute_error(y_test, gb_pre_preds):,.2f}")
+    rf_pre_r2 = r2_score(y_test, rf_pre_preds)
+    gb_pre_r2 = r2_score(y_test, gb_pre_preds)
+    hgb_pre_r2 = r2_score(y_test, hgb_pre_preds)
+    
+    print(f"Random Forest - R2: {rf_pre_r2:.4f} | MAE: ${mean_absolute_error(y_test, rf_pre_preds):,.2f}")
+    print(f"Gradient Boosting - R2: {gb_pre_r2:.4f} | MAE: ${mean_absolute_error(y_test, gb_pre_preds):,.2f}")
+    print(f"Hist Gradient Boosting - R2: {hgb_pre_r2:.4f} | MAE: ${mean_absolute_error(y_test, hgb_pre_preds):,.2f}")
     
     # Select best pre-release model
-    best_pre_model = rf_pre if r2_score(y_test, rf_pre_preds) > r2_score(y_test, gb_pre_preds) else gb_pre
-    best_pre_name = "Random Forest" if best_pre_model == rf_pre else "Gradient Boosting"
+    pre_models = {
+        "Random Forest": (rf_pre, rf_pre_r2, rf_pre_preds),
+        "Gradient Boosting": (gb_pre, gb_pre_r2, gb_pre_preds),
+        "Hist Gradient Boosting": (hgb_pre, hgb_pre_r2, hgb_pre_preds)
+    }
+    best_pre_name = max(pre_models, key=lambda k: pre_models[k][1])
+    best_pre_model, best_pre_r2, best_pre_preds = pre_models[best_pre_name]
     print(f"Selected Best Pre-Release Model: {best_pre_name}")
     
     print("\n--- Training Post-Release (Advanced) Model ---")
     rf_post.fit(X_train_post, y_train)
     gb_post.fit(X_train_post, y_train)
+    hgb_post.fit(X_train_post, y_train)
     
     rf_post_preds = rf_post.predict(X_test_post)
     gb_post_preds = gb_post.predict(X_test_post)
+    hgb_post_preds = hgb_post.predict(X_test_post)
     
-    print(f"Random Forest - R2: {r2_score(y_test, rf_post_preds):.4f} | MAE: ${mean_absolute_error(y_test, rf_post_preds):,.2f}")
-    print(f"Gradient Boosting - R2: {r2_score(y_test, gb_post_preds):.4f} | MAE: ${mean_absolute_error(y_test, gb_post_preds):,.2f}")
+    rf_post_r2 = r2_score(y_test, rf_post_preds)
+    gb_post_r2 = r2_score(y_test, gb_post_preds)
+    hgb_post_r2 = r2_score(y_test, hgb_post_preds)
+    
+    print(f"Random Forest - R2: {rf_post_r2:.4f} | MAE: ${mean_absolute_error(y_test, rf_post_preds):,.2f}")
+    print(f"Gradient Boosting - R2: {gb_post_r2:.4f} | MAE: ${mean_absolute_error(y_test, gb_post_preds):,.2f}")
+    print(f"Hist Gradient Boosting - R2: {hgb_post_r2:.4f} | MAE: ${mean_absolute_error(y_test, hgb_post_preds):,.2f}")
     
     # Select best post-release model
-    best_post_model = rf_post if r2_score(y_test, rf_post_preds) > r2_score(y_test, gb_post_preds) else gb_post
-    best_post_name = "Random Forest" if best_post_model == rf_post else "Gradient Boosting"
+    post_models = {
+        "Random Forest": (rf_post, rf_post_r2, rf_post_preds),
+        "Gradient Boosting": (gb_post, gb_post_r2, gb_post_preds),
+        "Hist Gradient Boosting": (hgb_post, hgb_post_r2, hgb_post_preds)
+    }
+    best_post_name = max(post_models, key=lambda k: post_models[k][1])
+    best_post_model, best_post_r2, best_post_preds = post_models[best_post_name]
     print(f"Selected Best Post-Release Model: {best_post_name}")
     
     # Collect performance metrics for app display
     metrics = {
         'pre_release': {
             'model_name': best_pre_name,
-            'r2': r2_score(y_test, best_pre_model.predict(X_test_pre)),
-            'mae': mean_absolute_error(y_test, best_pre_model.predict(X_test_pre)),
-            'rmse': np.sqrt(mean_squared_error(y_test, best_pre_model.predict(X_test_pre))),
+            'r2': float(best_pre_r2),
+            'mae': float(mean_absolute_error(y_test, best_pre_preds)),
+            'rmse': float(np.sqrt(mean_squared_error(y_test, best_pre_preds))),
         },
         'post_release': {
             'model_name': best_post_name,
-            'r2': r2_score(y_test, best_post_model.predict(X_test_post)),
-            'mae': mean_absolute_error(y_test, best_post_model.predict(X_test_post)),
-            'rmse': np.sqrt(mean_squared_error(y_test, best_post_model.predict(X_test_post))),
+            'r2': float(best_post_r2),
+            'mae': float(mean_absolute_error(y_test, best_post_preds)),
+            'rmse': float(np.sqrt(mean_squared_error(y_test, best_post_preds))),
         }
     }
     
-    # Get feature importance for pre-release (RF or GB)
-    pre_importances = best_pre_model.feature_importances_
-    post_importances = best_post_model.feature_importances_
+    # Save the metrics to a JSON file
+    metrics_path = os.path.join(MODELS_DIR, "metrics_report.json")
+    with open(metrics_path, 'w') as f:
+        json.dump(metrics, f, indent=4)
+    print(f"Saved metrics report to {metrics_path}")
+    
+    # Get feature importance for pre-release (with fallback)
+    if hasattr(best_pre_model, 'feature_importances_'):
+        pre_importances = best_pre_model.feature_importances_
+    else:
+        print("Computing permutation importance for Pre-Release model...")
+        pre_importances = permutation_importance(best_pre_model, X_test_pre, y_test, n_repeats=5, random_state=42, n_jobs=-1).importances_mean
+        
+    if hasattr(best_post_model, 'feature_importances_'):
+        post_importances = best_post_model.feature_importances_
+    else:
+        print("Computing permutation importance for Post-Release model...")
+        post_importances = permutation_importance(best_post_model, X_test_post, y_test, n_repeats=5, random_state=42, n_jobs=-1).importances_mean
     
     importance_df_pre = pd.DataFrame({
         'Feature': pre_release_features,

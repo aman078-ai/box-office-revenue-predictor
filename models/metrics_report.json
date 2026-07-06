@@ -1,0 +1,14 @@
+{
+    "pre_release": {
+        "model_name": "Hist Gradient Boosting",
+        "r2": 0.5526610588571588,
+        "mae": 77924296.27886172,
+        "rmse": 150369015.82357505
+    },
+    "post_release": {
+        "model_name": "Gradient Boosting",
+        "r2": 0.762096406531395,
+        "mae": 54686646.62506994,
+        "rmse": 109658046.65958495
+    }
+}
